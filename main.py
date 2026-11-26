@@ -1726,6 +1726,10 @@ class MainWindow(QMainWindow):
                 # 4. Uniamo tutto nella nuova colonna
                 df_st['TPLKZ'] = base_string + suffix
 
+                # 5. Eccezione Hydro: la struttura per i livelli > 2 è Z-RLS (non Z-RHS),
+                #    coerente con la logica usata per le tabelle di controllo
+                df_st.loc[df_st['TPLKZ'].str.upper() == "Z-RHS", 'TPLKZ'] = "Z-RLS"
+
             except Exception:
                 raise ValueError("Valore non valido per il codice struttura.")
 
