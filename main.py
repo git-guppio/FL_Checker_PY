@@ -106,8 +106,8 @@ class MainWindow(QMainWindow):
                                                "------------------------------\n"
                                                "Oppure carica da file Excel\n"
                                                "Il file deve contenere:\n"
-                                               "- una colonna con intestazione 'FL' contenente le FL da verificare.\n"
-                                               "- una colonna con intestazione 'Descriptions' contenente le descrizioni delle FL.\n"
+                                               "- una colonna con intestazione 'FL' (o 'Sede tecnica') contenente le FL da verificare.\n"
+                                               "- una colonna con intestazione 'Descriptions' (o 'Descrizione') contenente le descrizioni delle FL.\n"
                                                "------------------------------\n")
         
         left_panel.addWidget(self.clipboard_area)
@@ -1531,10 +1531,33 @@ class MainWindow(QMainWindow):
             for col in self.df_excel.select_dtypes(include=['object']).columns:
                 self.df_excel[col] = self.df_excel[col].apply(fix_encoding)
 
+            # Normalizza le intestazioni: accetta anche i nomi italiani
+            # ('Sede tecnica' -> 'FL', 'Descrizione' -> 'Descriptions'),
+            # ignorando maiuscole/minuscole e spazi superflui
+            column_aliases = {
+                'FL': ['fl', 'sede tecnica'],
+                'Descriptions': ['descriptions', 'descrizione'],
+            }
+            rename_map = {}
+            for canonical, aliases in column_aliases.items():
+                matches = [c for c in self.df_excel.columns
+                           if isinstance(c, str) and ' '.join(c.split()).lower() in aliases]
+                if len(matches) > 1:
+                    self.log_message(f"Il file Excel contiene più colonne equivalenti a '{canonical}': {matches}", 'error')
+                    QMessageBox.warning(self, "Errore",
+                                        f"Il file Excel contiene più colonne equivalenti a '{canonical}': {', '.join(matches)}.\n"
+                                        "Mantenere una sola colonna.")
+                    return
+                if matches and matches[0] != canonical:
+                    rename_map[matches[0]] = canonical
+            if rename_map:
+                self.df_excel = self.df_excel.rename(columns=rename_map)
+                self.log_message(f"Colonne rinominate: {rename_map}", 'info')
+
             # Verifica che la colonna 'FL' esista
             if 'FL' not in self.df_excel.columns:
-                self.log_message("Il file Excel non contiene la colonna 'FL'", 'error')
-                QMessageBox.warning(self, "Errore", "Il file Excel selezionato non contiene la colonna 'FL'.")
+                self.log_message("Il file Excel non contiene la colonna 'FL' o 'Sede tecnica'", 'error')
+                QMessageBox.warning(self, "Errore", "Il file Excel selezionato non contiene la colonna 'FL' o 'Sede tecnica'.")
                 return
             
             ## Ordino i dati in base alla struttura gerarchica per consentire il corretto caricamento in SAP
@@ -2014,7 +2037,8 @@ class SediTecnicheDataDialog(QDialog):
     ]
 
     # Definizione del campo STORT alternativa per le FL con Country = ES
-    STORT_DEFINITION_ES = ("STORT", "Location", "CH BARCENA", r"^[A-Za-z0-9 -_]{10}$", 10, False)
+    # STORT_DEFINITION_ES = ("STORT", "Location", "CH BARCENA", r"^[A-Za-z0-9 -_]{10}$", 10, False)
+    STORT_DEFINITION_ES = ("STORT","Location","00",r"^\d{2}$",2,False)
 
     def __init__(self, parent=None, country_code: str = None):
         super().__init__(parent)
@@ -2067,6 +2091,12 @@ class SediTecnicheDataDialog(QDialog):
         """)
         layout.addWidget(self.rileva_dati_button)
 
+        # Etichetta con l'elenco dei campi che non rispettano le regole
+        self.error_label = QLabel()
+        self.error_label.setWordWrap(True)
+        self.error_label.setStyleSheet("color: #d32f2f;")
+        layout.addWidget(self.error_label)
+
         layout.addStretch()
 
         # Pulsanti OK e Annulla
@@ -2098,22 +2128,49 @@ class SediTecnicheDataDialog(QDialog):
         button_layout.addWidget(self.cancel_button)
         layout.addLayout(button_layout)
 
+        self._update_ok_button()
+
+    @staticmethod
+    def _check_value(value: str, placeholder: str, pattern: str, max_len: int, optional: bool) -> Optional[str]:
+        """Verifica un valore rispetto alle regole del campo.
+        Restituisce None se il valore è valido, altrimenti la descrizione dell'errore."""
+        if not value:
+            return None if optional else "campo obbligatorio non compilato"
+        if len(value) > max_len:
+            return f"lunghezza {len(value)} superiore al massimo consentito ({max_len})"
+        if not re.fullmatch(pattern, value):
+            return f"formato non valido (es. '{placeholder}', regola: {pattern})"
+        return None
+
     def _update_ok_button(self):
         """Abilita il tasto OK solo se tutti i campi obbligatori sono validi e non vuoti.
-        I campi opzionali vengono validati solo se compilati."""
-        all_valid = True
-        for col_name, _, _, _, _, optional in self.FIELD_DEFINITIONS:
+        I campi opzionali vengono validati solo se compilati.
+        I campi compilati che non rispettano le regole vengono evidenziati in rosso e
+        elencati, con il motivo dell'errore, sotto il form."""
+        invalid_fields = []
+        missing_fields = []
+        for col_name, label, placeholder, pattern, max_len, optional in self.FIELD_DEFINITIONS:
             line_edit = self.fields[col_name]
             text = line_edit.text().strip()
-            if optional:
-                if text and not line_edit.hasAcceptableInput():
-                    all_valid = False
-                    break
+            error = self._check_value(text, placeholder, pattern, max_len, optional)
+            if error and text:
+                invalid_fields.append(f"{label} ({col_name}): {error}")
+                line_edit.setStyleSheet("border: 2px solid #d32f2f;")
+                line_edit.setToolTip(error)
             else:
-                if not text or not line_edit.hasAcceptableInput():
-                    all_valid = False
-                    break
-        self.ok_button.setEnabled(all_valid)
+                if error:
+                    missing_fields.append(col_name)
+                line_edit.setStyleSheet("")
+                line_edit.setToolTip("")
+
+        messages = []
+        if invalid_fields:
+            messages.append("Campi non conformi alle regole:\n- " + "\n- ".join(invalid_fields))
+        if missing_fields:
+            messages.append("Campi obbligatori non compilati: " + ", ".join(missing_fields))
+        self.error_label.setText("\n".join(messages))
+
+        self.ok_button.setEnabled(not invalid_fields and not missing_fields)
 
     def get_values(self) -> dict:
         """Restituisce un dizionario {nome_colonna: valore} con i dati inseriti."""
@@ -2143,9 +2200,28 @@ class SediTecnicheDataDialog(QDialog):
             QMessageBox.warning(self, "Errore", f"Impossibile rilevare i dati dalla sede tecnica '{tplnr}'.")
             return
 
+        # Verifica i valori letti da SAP prima di inserirli nei campi: setText() troncherebbe
+        # silenziosamente i valori più lunghi di max_length, nascondendo l'errore
+        errori = []
+        for col_name, label, placeholder, pattern, max_len, optional in self.FIELD_DEFINITIONS:
+            valore = valori.get(col_name, "")
+            error = self._check_value(valore, placeholder, pattern, max_len, optional)
+            if error:
+                errori.append(f"- {label} ({col_name}) = '{valore}': {error}")
+            # Mostra il valore completo anche se più lungo del massimo, così resta evidenziato
+            self.fields[col_name].setMaxLength(max(max_len, len(valore)))
+
         for col_name, valore in valori.items():
             if col_name in self.fields and valore:
                 self.fields[col_name].setText(valore)
+
+        if errori:
+            QMessageBox.warning(
+                self, "Dati SAP non conformi",
+                f"I seguenti valori letti dalla sede tecnica '{tplnr}' non rispettano le regole:\n\n"
+                + "\n".join(errori)
+                + "\n\nCorreggere i campi evidenziati prima di procedere."
+            )
 
 
 # Classe per gestire la selezione del tipo di inverter
