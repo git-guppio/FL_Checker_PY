@@ -47,6 +47,7 @@ Clipboard input → Generic mask validation → DataFrame creation (parse FL lev
 - **Config CSVs:** `Rules.csv` (general FL masks), `Mask_FL.csv` (technology-specific masks), `Country.csv`, `Technology.csv`, `PlantSection.csv` (lookup tables); guideline CSVs (`*_GuideLine.csv`, `*_SubStation_Guideline.csv`) define per-technology regex rules
 - **Upload CSVs** are written to `FileUpLoad/` with semicolon-delimited format
 - **Empty SAP table templates** are defined as string constants in `Config/constants.py` (`empty_tab_ZPMR_CONTROL_FL*`); used to detect when SAP extractions return no rows
+- **File dialog last folder:** the "Apri file Excel" and "Salva file Sedi Tecniche" dialogs share a single last-used folder, persisted via `QSettings("FL_Checker_PY", "FL_Checker")` under key `last_dir/file_dialog` (Windows registry, `HKCU\Software\FL_Checker_PY\FL_Checker`). Use `MainWindow._get_last_dir(default_dir)` / `_set_last_dir(file_path)` for any new file dialog. Defaults on first use (or if the stored folder no longer exists): project folder for opening, `FileUpLoad/` for saving
 
 ### Dependencies
 

@@ -16,7 +16,7 @@ from PyQt5.QtWidgets import (QApplication, QMainWindow, QPushButton, QVBoxLayout
                            QDialog, QRadioButton, QButtonGroup, QDialogButtonBox, QListWidgetItem, QStyle, QMenu, QAction,
                            QFileDialog, QFormLayout, QLineEdit)
 from PyQt5.QtGui import QCursor, QRegExpValidator
-from PyQt5.QtCore import Qt, QRegExp
+from PyQt5.QtCore import Qt, QRegExp, QSettings
 import SAP_Connection
 import SAP_Transactions
 import SAP_Find_Field_Value
@@ -60,6 +60,9 @@ class MainWindow(QMainWindow):
                 setattr(constants, key, value)
         # Ottiene il percorso della directory del file Python corrente
         self.current_dir = os.path.dirname(os.path.abspath(__file__))
+        # Impostazioni persistenti (registro utente) usate per ricordare le ultime cartelle
+        # utilizzate nelle finestre di apertura/salvataggio file
+        self.settings = QSettings("FL_Checker_PY", "FL_Checker")
         # Definisco un dizionario da utilizzare per memorizzare i file di aggiornamento creati
         self.FileGenerated = {
             "Total_files": 0,
@@ -1479,16 +1482,33 @@ class MainWindow(QMainWindow):
         if not self.df_FL.empty and self.data_from_excel:
             self.create_st_button.setEnabled(True)
 
+    # Chiave unica condivisa da tutte le finestre di apertura/salvataggio file:
+    # l'ultima cartella usata in un dialog viene riproposta anche negli altri
+    LAST_DIR_KEY = "last_dir/file_dialog"
+
+    def _get_last_dir(self, default_dir: str) -> str:
+        """Restituisce l'ultima cartella usata in una qualsiasi finestra di apertura/salvataggio.
+        Alla prima apertura, o se la cartella memorizzata non esiste più, restituisce default_dir."""
+        last_dir = self.settings.value(self.LAST_DIR_KEY, "", type=str)
+        if last_dir and os.path.isdir(last_dir):
+            return last_dir
+        return default_dir
+
+    def _set_last_dir(self, file_path: str) -> None:
+        """Memorizza la cartella del file selezionato per riproporla alla successiva apertura di un dialog."""
+        self.settings.setValue(self.LAST_DIR_KEY, os.path.dirname(file_path))
+
     def open_excel_file(self):
         """Apre un file Excel (.xls/.xlsx) e carica il contenuto della colonna 'FL' nella text area"""
         file_path, _ = QFileDialog.getOpenFileName(
             self,
             "Apri file Excel",
-            self.current_dir,
+            self._get_last_dir(self.current_dir),
             "File Excel (*.xlsx *.xls)"
         )
         if not file_path:
             return
+        self._set_last_dir(file_path)
 
         try:
             # Legge il file Excel
@@ -1778,11 +1798,13 @@ class MainWindow(QMainWindow):
             file_path, _ = QFileDialog.getSaveFileName(
                 self,
                 "Salva file Sedi Tecniche",
-                os.path.join(constants.path_file_UpLoad, "Sedi_Tecniche_UpLoad.txt"),
+                os.path.join(self._get_last_dir(constants.path_file_UpLoad),
+                             "Sedi_Tecniche_UpLoad.txt"),
                 "File TSV (*.txt);;File CSV (*.csv)"
             )
             if not file_path:
-                return            
+                return
+            self._set_last_dir(file_path)
 
             # Salva il file TSV con separatore ;
             df_st.to_csv(file_path, index=False, sep='\t', encoding='utf-8-sig')
