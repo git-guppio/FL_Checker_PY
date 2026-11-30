@@ -1,5 +1,7 @@
 Code;Description;PlantSectionCode
 G;Geothermal;13
+R;Geo_Reti;13
+U;Geo_Teleriscaldamento;13
 S;Solar;18
 W;Wind;16
 H;Hydro;11
