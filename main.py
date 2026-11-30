@@ -622,7 +622,16 @@ class MainWindow(QMainWindow):
     ### Tecnologia GEO ###
         # Può contenere codice tecnologia U oppure R
         # Li considero in modo differente per non aumentare la complessità nella parte di generazione dei file di aggiornamento delle tabelle globali.
-        if tech_code == 'U':
+        if tech_code == 'G':
+            # Creo una lista con i file delle guideLine da utilizzare per la tecnologia
+            File_guideLine_list = [constants.file_FL_Geo]
+            # Definisco il dizionario di regex            
+            regex_dict = {# 00 è presente al terzo livello della guideline
+                'SubStation': [r'^[a-zA-Z]{3}-[a-zA-Z0-9]{4}-0A'],
+                'Common': [r'^[a-zA-Z]{3}-[a-zA-Z0-9]{4}-00']
+            }        
+        
+        elif tech_code == 'U':
             # Creo una lista con i file delle guideLine da utilizzare per la tecnologia
             File_guideLine_list = [constants.file_FL_Geo_Teleriscaldamento]
             # Definisco il dizionario di regex            
